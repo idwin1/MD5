@@ -647,8 +647,17 @@ class AplicadorHashApp:
             nombre_zip = os.path.basename(ruta_zip)
             
             try:
+                # 1. PRIMERO: Calcular el hash del archivo .zip original
                 self.root.after(0, self._update_ui_for_processing, 
-                              f"📦 Extrayendo y analizando ZIP: {nombre_zip}...\n")
+                              f"📦 Analizando archivo ZIP principal: {nombre_zip}...\n")
+                
+                hash_zip_principal = calcular_md5(ruta_zip)
+                # Le agregamos una etiqueta visual para diferenciarlo del contenido
+                self.root.after(0, self.agregar_resultado, f"[ZIP PRINCIPAL] {nombre_zip}", hash_zip_principal, ruta_zip)
+
+                # 2. DESPUÉS: Extraer y analizar el contenido
+                self.root.after(0, self._update_ui_for_processing, 
+                              f"📂 Extrayendo y analizando contenido de {nombre_zip}...\n")
                               
                 with zipfile.ZipFile(ruta_zip, 'r') as zip_ref:
                     zip_ref.extractall(temp_dir)
@@ -692,7 +701,7 @@ class AplicadorHashApp:
                 shutil.rmtree(temp_dir, ignore_errors=True)
 
         threading.Thread(target=process_in_thread, daemon=True).start()
-
+        
     def limpiar_consola(self):
         self.txt_resultados.config(state=tk.NORMAL)
         self.txt_resultados.delete(1.0, tk.END)
