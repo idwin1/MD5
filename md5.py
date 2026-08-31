@@ -635,70 +635,79 @@ class AplicadorHashApp:
         threading.Thread(target=process_in_thread, daemon=True).start()
 
     def procesar_zip(self):
-        ruta_zip = filedialog.askopenfilename(
-            title="Seleccionar archivo ZIP",
+        # 1. Cambiamos askopenfilename a askopenfilenames para permitir selección múltiple
+        rutas_zip = filedialog.askopenfilenames(
+            title="Seleccionar archivos ZIP",
             filetypes=[("Archivos ZIP", "*.zip")]
         )
-        if not ruta_zip:
+        if not rutas_zip:
             return
 
         def process_in_thread():
-            temp_dir = tempfile.mkdtemp()
-            nombre_zip = os.path.basename(ruta_zip)
+            total_zips = len(rutas_zip)
+            self.root.after(0, self._update_ui_for_processing, 
+                          f"📦 Iniciando análisis de {total_zips} archivo(s) ZIP...\n")
             
-            try:
-                # 1. PRIMERO: Calcular el hash del archivo .zip original
-                self.root.after(0, self._update_ui_for_processing, 
-                              f"📦 Analizando archivo ZIP principal: {nombre_zip}...\n")
+            # 2. Iteramos sobre cada archivo ZIP seleccionado
+            for ruta_zip in rutas_zip:
+                temp_dir = tempfile.mkdtemp()
+                nombre_zip = os.path.basename(ruta_zip)
                 
-                hash_zip_principal = calcular_md5(ruta_zip)
-                # Le agregamos una etiqueta visual para diferenciarlo del contenido
-                self.root.after(0, self.agregar_resultado, f"[ZIP PRINCIPAL] {nombre_zip}", hash_zip_principal, ruta_zip)
+                try:
+                    # PRIMERO: Calcular el hash del archivo .zip original
+                    self.root.after(0, self._update_ui_for_processing, 
+                                  f"📦 Analizando archivo ZIP principal: {nombre_zip}...\n")
+                    
+                    hash_zip_principal = calcular_md5(ruta_zip)
+                    # Le agregamos una etiqueta visual para diferenciarlo del contenido
+                    self.root.after(0, self.agregar_resultado, f"[ZIP PRINCIPAL] {nombre_zip}", hash_zip_principal, ruta_zip)
 
-                # 2. DESPUÉS: Extraer y analizar el contenido
-                self.root.after(0, self._update_ui_for_processing, 
-                              f"📂 Extrayendo y analizando contenido de {nombre_zip}...\n")
-                              
-                with zipfile.ZipFile(ruta_zip, 'r') as zip_ref:
-                    zip_ref.extractall(temp_dir)
+                    # DESPUÉS: Extraer y analizar el contenido
+                    self.root.after(0, self._update_ui_for_processing, 
+                                  f"📂 Extrayendo y analizando contenido de {nombre_zip}...\n")
+                                  
+                    with zipfile.ZipFile(ruta_zip, 'r') as zip_ref:
+                        zip_ref.extractall(temp_dir)
+                        
+                    archivos_encontrados = []
+                    for root_dir, _, files in os.walk(temp_dir):
+                        for file in files:
+                            archivos_encontrados.append(os.path.join(root_dir, file))
                     
-                archivos_encontrados = []
-                for root_dir, _, files in os.walk(temp_dir):
-                    for file in files:
-                        archivos_encontrados.append(os.path.join(root_dir, file))
-                
-                total = len(archivos_encontrados)
-                if total == 0:
-                    self.root.after(0, lambda: messagebox.showinfo("Información", 
-                        "El archivo ZIP está vacío."))
-                    return
-                
-                self.root.after(0, self._update_ui_for_processing, "", total)
-                
-                for i, ruta_completa in enumerate(archivos_encontrados):
-                    nombre_archivo = os.path.basename(ruta_completa)
+                    total = len(archivos_encontrados)
+                    if total == 0:
+                        self.root.after(0, lambda nz=nombre_zip: self.txt_resultados.insert(
+                            tk.END, f"⚠️ El ZIP '{nz}' está vacío.\n", "info"))
+                        continue
                     
-                    # Generamos una ruta "limpia" para mostrar en la interfaz
-                    # (Ejemplo: mi_archivo.zip \ subcarpeta \ archivo.txt)
-                    ruta_relativa = os.path.relpath(ruta_completa, temp_dir)
-                    ruta_mostrar = f"{nombre_zip} \\ {ruta_relativa}"
+                    self.root.after(0, self._update_ui_for_processing, "", total)
                     
-                    hash_md5 = calcular_md5(ruta_completa)
-                    self.root.after(0, self.agregar_resultado, nombre_archivo, hash_md5, ruta_mostrar)
-                    self.root.after(0, self.actualizar_progreso, i + 1, total)
+                    for i, ruta_completa in enumerate(archivos_encontrados):
+                        nombre_archivo = os.path.basename(ruta_completa)
+                        
+                        # Generamos una ruta "limpia" para mostrar en la interfaz
+                        ruta_relativa = os.path.relpath(ruta_completa, temp_dir)
+                        ruta_mostrar = f"{nombre_zip} \\ {ruta_relativa}"
+                        
+                        hash_md5 = calcular_md5(ruta_completa)
+                        self.root.after(0, self.agregar_resultado, nombre_archivo, hash_md5, ruta_mostrar)
+                        self.root.after(0, self.actualizar_progreso, i + 1, total)
 
-                self.root.after(0, self.actualizar_progreso, 0, 1)
-                self.root.after(0, lambda: self.txt_resultados.config(state=tk.NORMAL))
-                self.root.after(0, lambda: self.txt_resultados.insert(tk.END, "✅ Análisis de ZIP completado.\n\n", "info"))
-                self.root.after(0, lambda: self.txt_resultados.config(state=tk.DISABLED))
-                
-            except zipfile.BadZipFile:
-                self.root.after(0, lambda: messagebox.showerror("Error", "El archivo seleccionado no es un ZIP válido o está dañado."))
-            except Exception as e:
-                self.root.after(0, lambda e=e: messagebox.showerror("Error", f"Ocurrió un error al procesar el ZIP:\n{e}"))
-            finally:
-                # Limpieza obligatoria: eliminamos la carpeta temporal para no dejar basura en el disco duro
-                shutil.rmtree(temp_dir, ignore_errors=True)
+                except zipfile.BadZipFile:
+                    self.root.after(0, lambda nz=nombre_zip: messagebox.showerror(
+                        "Error", f"El archivo '{nz}' no es un ZIP válido o está dañado."))
+                except Exception as e:
+                    self.root.after(0, lambda e=e, nz=nombre_zip: messagebox.showerror(
+                        "Error", f"Ocurrió un error al procesar el ZIP '{nz}':\n{e}"))
+                finally:
+                    # Limpieza obligatoria: eliminamos la carpeta temporal para no dejar basura
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+
+            # Finalización global después de procesar TODOS los ZIPs
+            self.root.after(0, self.actualizar_progreso, 0, 1)
+            self.root.after(0, lambda: self.txt_resultados.config(state=tk.NORMAL))
+            self.root.after(0, lambda: self.txt_resultados.insert(tk.END, "✅ Análisis de todos los ZIP completado.\n\n", "info"))
+            self.root.after(0, lambda: self.txt_resultados.config(state=tk.DISABLED))
 
         threading.Thread(target=process_in_thread, daemon=True).start()
         
